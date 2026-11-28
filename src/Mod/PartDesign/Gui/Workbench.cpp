@@ -460,6 +460,7 @@ Gui::MenuItem* Workbench::setupMenuBar() const
           << "PartDesign_Clone"
           << "Separator" << additives << "PartDesign_CompPrimitiveAdditive"
           << "Separator" << subtractives << "PartDesign_CompPrimitiveSubtractive"
+          << "Separator" << "PartDesign_BinderFeatures"
           << "Separator" << dressups << "Separator" << transformations << "Separator"
           << "PartDesign_Boolean"
           << "Separator"
@@ -525,6 +526,7 @@ Gui::ToolBarItem* Workbench::setupToolBars() const
           << "PartDesign_SubtractivePipe"
           << "PartDesign_SubtractiveHelix"
           << "PartDesign_CompPrimitiveSubtractive"
+          << "PartDesign_BinderFeatures"
           << "Separator"
           << "PartDesign_Boolean";
 

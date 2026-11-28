@@ -23,11 +23,15 @@
  ***************************************************************************/
 
 
+#include <unordered_set>
+
 #include <App/Document.h>
 #include <App/GeoFeature.h>
 #include <App/VarSet.h>
 #include <App/Origin.h>
+#include <Base/Console.h>
 #include <Base/Placement.h>
+#include <Base/Translation.h>
 
 #include "Body.h"
 #include "BodyPy.h"
@@ -398,6 +402,27 @@ std::vector<App::DocumentObject*> Body::removeObject(App::DocumentObject* featur
 }
 
 
+bool Body::isFullySuppressed()
+{
+    auto* feature = freecad_cast<PartDesign::Feature*>(Tip.getValue());
+    if (!feature || BaseFeature.getValue()) {
+        return false;
+    }
+    std::unordered_set<PartDesign::Feature*> visited;
+    while (feature) {
+        if (!hasObject(feature) || !feature->isValid() || !feature->Suppressed.getValue()
+            || !feature->Shape.getShape().isNull() || !visited.insert(feature).second) {
+            return false;
+        }
+        auto* base = feature->BaseFeature.getValue();
+        if (!base) {
+            return getPrevSolidFeature(feature) == nullptr;
+        }
+        feature = freecad_cast<PartDesign::Feature*>(base);
+    }
+    return false;
+}
+
 App::DocumentObjectExecReturn* Body::execute()
 {
     Part::BodyBase::execute();
@@ -431,13 +456,24 @@ App::DocumentObjectExecReturn* Body::execute()
         tipShape = static_cast<Part::Feature*>(tip)->Shape.getShape();
 
         if (tipShape.getShape().IsNull()) {
-            return new App::DocumentObjectExecReturn(
-                QT_TRANSLATE_NOOP("Exception", "Tip shape is empty")
+            if (!isFullySuppressed()) {
+                return new App::DocumentObjectExecReturn(
+                    QT_TRANSLATE_NOOP("Exception", "Tip shape is empty")
+                );
+            }
+            const std::string info = Base::Translation::translate(
+                "PartDesign",
+                QT_TRANSLATE_NOOP(
+                    "PartDesign",
+                    "Tip is intentionally empty due to suppression of all contributing features."
+                )
             );
+            Base::Console().message("{} ({}): {}\n", getFullName(), tip->getNameInDocument(), info);
         }
-
-        // We should hide here the transformation of the baseFeature
-        tipShape.transformShape(tipShape.getTransform(), true);
+        else {
+            // We should hide here the transformation of the baseFeature
+            tipShape.transformShape(tipShape.getTransform(), true);
+        }
     }
     else {
         tipShape = Part::TopoShape();

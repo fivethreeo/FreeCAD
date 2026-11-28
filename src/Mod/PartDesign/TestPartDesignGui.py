@@ -462,6 +462,150 @@ class TestSubShapeBinder(unittest.TestCase):
         self.assertEqual(packed_color, color)
 
 
+class TestBinderFeatures(unittest.TestCase):
+    def setUp(self):
+        Gui.activateWorkbench("PartDesignWorkbench")
+        self.Doc = App.newDocument("BinderFeaturesGui")
+        self.Body = self.Doc.addObject("PartDesign::Body", "Body")
+        self.Body.newObject("PartDesign::AdditiveBox", "Base")
+        self.Tool = self.Doc.addObject("Part::Box", "Tool")
+        self.Tool.Length = self.Tool.Width = self.Tool.Height = 2
+        self.Tool.Placement.Base = App.Vector(9, 0, 0)
+        self.Binder = self.Body.newObject("PartDesign::SubShapeBinder", "Binder")
+        self.Binder.Support = [(self.Tool, [""])]
+        self.Support = self.Binder.Support
+        self.Doc.recompute()
+        Gui.activeView().setActiveObject("pdbody", self.Body)
+        Gui.Selection.clearSelection()
+
+    def tearDown(self):
+        Gui.Selection.clearSelection()
+        if Gui.getDocument(self.Doc.Name).getInEdit():
+            Gui.getDocument(self.Doc.Name).resetEdit()
+        if Gui.Control.activeDialog():
+            Gui.Control.closeDialog()
+        if self.Doc.HasPendingTransaction:
+            self.Doc.abortTransaction()
+        App.closeDocument(self.Doc.Name)
+
+    def closeTask(self, button):
+        Gui.updateGui()
+        boxes = [
+            box
+            for box in Gui.getMainWindow().findChildren(QtGui.QDialogButtonBox)
+            if box.isVisible() and box.button(button)
+        ]
+        self.assertEqual(len(boxes), 1)
+        boxes[0].button(button).click()
+        Gui.updateGui()
+        self.assertFalse(Gui.Control.activeDialog())
+
+    def testCommandsWrapSelectedBinder(self):
+        for command, operation, volume in (
+            ("PartDesign_AdditiveBinder", "Fuse", 1004),
+            ("PartDesign_SubtractiveBinder", "Cut", 996),
+            ("PartDesign_CommonBinder", "Common", 4),
+        ):
+            with self.subTest(command=command):
+                self.Binder.Visibility = True
+                Gui.Selection.addSelection(self.Binder)
+                Gui.runCommand(command)
+                feature = self.Body.Tip
+                self.assertTrue(feature.isDerivedFrom("PartDesign::BinderBoolean"))
+                self.assertEqual(feature.Group, [self.Binder])
+                self.assertEqual(feature.Type, operation)
+                self.assertTrue(feature.isValid(), feature.getStatusString())
+                self.assertAlmostEqual(feature.Shape.Volume, volume)
+                self.assertFalse(self.Binder.Visibility)
+                self.closeTask(QtGui.QDialogButtonBox.Ok)
+                self.assertFalse(self.Binder.Visibility)
+                self.Doc.removeObject(feature.Name)
+                self.Doc.recompute()
+        self.assertEqual(self.Binder.Support, self.Support)
+
+    def testCancelRestoresPreselectedBinderVisibility(self):
+        for visible in (True, False):
+            with self.subTest(original_visibility=visible):
+                self.Binder.Visibility = visible
+                Gui.Selection.addSelection(self.Binder)
+                Gui.runCommand("PartDesign_AdditiveBinder")
+                self.assertFalse(self.Binder.Visibility)
+                self.closeTask(QtGui.QDialogButtonBox.Cancel)
+                self.assertEqual(self.Binder.Visibility, visible)
+                self.assertEqual(self.Body.Tip.Name, "Base")
+                self.assertEqual(self.Binder.Support, self.Support)
+
+    def testDropdownContainsBinderOperations(self):
+        Gui.updateGui()
+        operations = {"Additive Binder", "Subtractive Binder", "Common Binder"}
+        menus = [
+            {action.text().replace("&", "") for action in button.menu().actions()}
+            for button in Gui.getMainWindow().findChildren(QtGui.QToolButton)
+            if button.menu()
+        ]
+        self.assertTrue(any(operations <= menu for menu in menus))
+
+    def testOrdinaryBooleanEmptyPassthroughCheckbox(self):
+        self.Binder.BindMode = "Detached"
+        self.Binder.Shape = Part.Shape()
+        feature = self.Body.newObject("PartDesign::Boolean", "Boolean")
+        feature.setObjects([self.Binder])
+        self.Doc.recompute()
+        self.Doc.openTransaction("Edit Boolean")
+        self.assertTrue(
+            Gui.getDocument(self.Doc.Name).setEdit(self.Body.Name, 0, feature.Name + ".")
+        )
+        Gui.updateGui()
+        checkbox = Gui.getMainWindow().findChild(QtGui.QCheckBox, "checkEmptyPassthrough")
+        self.assertIsNotNone(checkbox)
+        self.assertFalse(checkbox.isChecked())
+        self.assertFalse(feature.isValid())
+        checkbox.setChecked(True)
+        self.assertTrue(feature.EmptyPassthrough)
+        self.assertTrue(feature.isValid(), feature.getStatusString())
+        self.assertAlmostEqual(feature.Shape.Volume, 1000)
+        combo = Gui.getMainWindow().findChild(QtGui.QComboBox, "comboType")
+        combo.setCurrentIndex(2)
+        self.assertEqual(feature.Type, "Common")
+        self.assertTrue(feature.isValid(), feature.getStatusString())
+        checkbox.setChecked(False)
+        self.assertFalse(feature.isValid())
+        checkbox.setChecked(True)
+        self.closeTask(QtGui.QDialogButtonBox.Ok)
+        self.assertTrue(feature.EmptyPassthrough)
+        self.Doc.openTransaction("Edit Boolean")
+        self.assertTrue(
+            Gui.getDocument(self.Doc.Name).setEdit(self.Body.Name, 0, feature.Name + ".")
+        )
+        Gui.updateGui()
+        checkbox = Gui.getMainWindow().findChild(QtGui.QCheckBox, "checkEmptyPassthrough")
+        self.assertTrue(checkbox.isChecked())
+        checkbox.setChecked(False)
+        self.closeTask(QtGui.QDialogButtonBox.Cancel)
+        self.assertTrue(feature.EmptyPassthrough)
+        self.assertTrue(feature.recompute())
+
+    def testTaskSelectsBinderWithoutConvertingItToBody(self):
+        Gui.runCommand("PartDesign_BinderFeatures", 2)
+        feature = self.Body.Tip
+        feature_name = feature.Name
+        Gui.updateGui()
+        add = Gui.getMainWindow().findChild(QtGui.QToolButton, "buttonBodyAdd")
+        self.assertIsNotNone(add)
+        self.assertEqual(add.text(), "Add Binder")
+        add.click()
+        Gui.Selection.addSelection(self.Tool)
+        self.assertEqual(feature.Group, [])
+        Gui.Selection.addSelection(self.Binder)
+        self.assertEqual(feature.Group, [self.Binder])
+        self.assertTrue(feature.isValid(), feature.getStatusString())
+        self.assertAlmostEqual(feature.Shape.Volume, 4)
+        self.closeTask(QtGui.QDialogButtonBox.Cancel)
+        self.assertIsNone(self.Doc.getObject(feature_name))
+        self.assertEqual(self.Body.Tip.Name, "Base")
+        self.assertTrue(self.Binder.isValid())
+
+
 class TestDatumPlane(unittest.TestCase):
     def setUp(self):
         self.Doc = FreeCAD.newDocument("PartDesignTestDatumPlane")

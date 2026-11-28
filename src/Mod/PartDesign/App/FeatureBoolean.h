@@ -48,6 +48,7 @@ public:
 
     /// The type of the boolean operation
     App::PropertyEnumeration Type;
+    App::PropertyBool EmptyPassthrough;
     /**
      * Compatibility property to preserve the historic transformed-body Boolean behavior
      * in restored documents. New Boolean features use Body-local linked geometry.
@@ -89,6 +90,15 @@ private:
 
     fastsignals::scoped_connection connection;
     static const char* TypeEnums[];
+};
+
+class PartDesignExport BinderBoolean: public Boolean
+{
+    PROPERTY_HEADER_WITH_OVERRIDE(PartDesign::BinderBoolean);
+
+public:
+    BinderBoolean();
+    App::DocumentObjectExecReturn* execute() override;
 };
 
 }  // namespace PartDesign

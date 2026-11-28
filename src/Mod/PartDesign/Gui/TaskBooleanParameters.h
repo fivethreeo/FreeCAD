@@ -60,12 +60,14 @@ public:
 
     const std::vector<std::string> getBodies() const;
     int getType() const;
+    bool getEmptyPassthrough() const;
 
 private Q_SLOTS:
     void onButtonBodyAdd(const bool checked);
     void onButtonBodyRemove(const bool checked);
     void onBodyDeleted();
     void onTypeChanged(int index);
+    void onEmptyPassthroughChanged(bool enabled);
 
 protected:
     void exitSelectionMode();
@@ -75,6 +77,7 @@ protected:
     void onSelectionChanged(const Gui::SelectionChanges& msg) override;
 
 private:
+    void updateBinderLabels();
     QWidget* proxy;
     std::unique_ptr<Ui_TaskBooleanParameters> ui;
     ViewProviderBoolean* BooleanView;

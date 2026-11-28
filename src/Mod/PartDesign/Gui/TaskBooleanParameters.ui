@@ -60,6 +60,16 @@
      </item>
     </widget>
    </item>
+   <item>
+    <widget class="QCheckBox" name="checkEmptyPassthrough">
+     <property name="text">
+      <string>Empty pass-through</string>
+     </property>
+     <property name="toolTip">
+      <string>Skips valid empty tools for Fuse, Cut, and Common. Keeps the base unchanged when all tools are empty.</string>
+     </property>
+    </widget>
+   </item>
   </layout>
  </widget>
  <tabstops>
@@ -67,6 +77,7 @@
   <tabstop>buttonBodyRemove</tabstop>
   <tabstop>listWidgetBodies</tabstop>
   <tabstop>comboType</tabstop>
+  <tabstop>checkEmptyPassthrough</tabstop>
  </tabstops>
  <resources/>
  <connections/>
