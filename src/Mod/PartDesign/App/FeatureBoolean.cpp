@@ -268,36 +268,6 @@ App::DocumentObjectExecReturn* Boolean::execute()
         );
     }
 
-    const auto isSuppressedEmptyBinder = [](PartDesign::SubShapeBinder* binder) {
-        if (!binder || !binder->isValid() || !binder->Shape.getShape().isNull()) {
-            return false;
-        }
-        const auto& supports = binder->Support.getSubListValues();
-        if (supports.empty()) {
-            return false;
-        }
-        for (const auto& support : supports) {
-            auto* obj = support.getValue();
-            if (binder->BindCopyOnChange.getValue() == 2 && supports.size() == 1) {
-                auto* copy = freecad_cast<App::PropertyXLinkSub*>(
-                    binder->getPropertyByName("_CopiedLink")
-                );
-                obj = copy ? copy->getValue() : nullptr;
-            }
-            auto* body = freecad_cast<PartDesign::Body*>(obj);
-            if (!body || !body->isAttachedToDocument() || !body->isValid()
-                || !body->Shape.getShape().isNull() || !body->isFullySuppressed()) {
-                return false;
-            }
-            for (const auto& sub : support.getSubValues()) {
-                if (!sub.empty()) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    };
-
     const auto isValidEmptyTool = [](App::DocumentObject* object, const TopoShape& shape) {
         if (!object || !object->isDerivedFrom<Part::Feature>() || !object->isAttachedToDocument()
             || !object->isValid() || (!shape.isNull() && !shape.isValid())) {
@@ -339,9 +309,7 @@ App::DocumentObjectExecReturn* Boolean::execute()
     for (auto it = tools.begin(); it < tools.end(); ++it) {
         auto shape = getBooleanTopoShape(*it);
         if (shape.isNull() || (EmptyPassthrough.getValue() && shape.isEmpty())) {
-            if ((EmptyPassthrough.getValue() && isValidEmptyTool(*it, shape))
-                || (isDerivedFrom<BinderBoolean>()
-                    && isSuppressedEmptyBinder(freecad_cast<PartDesign::SubShapeBinder*>(*it)))) {
+            if (EmptyPassthrough.getValue() && isValidEmptyTool(*it, shape)) {
                 continue;
             }
             return new App::DocumentObjectExecReturn(
@@ -474,40 +442,6 @@ void Boolean::handleChangedPropertyName(Base::XMLReader& reader, const char* Typ
     if (Group.getClassTypeId() == type && strcmp(PropName, "Bodies") == 0) {
         Group.Restore(reader);
     }
-}
-
-PROPERTY_SOURCE(PartDesign::BinderBoolean, PartDesign::Boolean)
-
-BinderBoolean::BinderBoolean() = default;
-
-App::DocumentObjectExecReturn* BinderBoolean::execute()
-{
-    const auto& tools = Group.getValues();
-    if (tools.empty()) {
-        return new App::DocumentObjectExecReturn(
-            QT_TRANSLATE_NOOP("Exception", "No SubShapeBinder tools selected")
-        );
-    }
-    for (auto* object : tools) {
-        auto* binder = freecad_cast<PartDesign::SubShapeBinder*>(object);
-        if (!binder || !binder->isAttachedToDocument() || !binder->isValid()) {
-            return new App::DocumentObjectExecReturn(
-                QT_TRANSLATE_NOOP("Exception", "Binder operations require valid SubShapeBinder tools")
-            );
-        }
-        const auto& shape = binder->Shape.getShape();
-        if (!shape.isNull() && shape.countSubShapes(TopAbs_SOLID) == 0) {
-            return new App::DocumentObjectExecReturn(
-                QT_TRANSLATE_NOOP("Exception", "Binder tool must contain a solid")
-            );
-        }
-    }
-    if (strcmp(Type.getValueAsString(), "Common") == 0 && !getBaseObject(true)) {
-        return new App::DocumentObjectExecReturn(
-            QT_TRANSLATE_NOOP("Exception", "Cannot do binder common without BaseFeature")
-        );
-    }
-    return Boolean::execute();
 }
 
 }  // namespace PartDesign

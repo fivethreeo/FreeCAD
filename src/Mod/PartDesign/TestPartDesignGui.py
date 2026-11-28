@@ -462,10 +462,10 @@ class TestSubShapeBinder(unittest.TestCase):
         self.assertEqual(packed_color, color)
 
 
-class TestBinderFeatures(unittest.TestCase):
+class TestBooleanGui(unittest.TestCase):
     def setUp(self):
         Gui.activateWorkbench("PartDesignWorkbench")
-        self.Doc = App.newDocument("BinderFeaturesGui")
+        self.Doc = App.newDocument("BooleanToolsGui")
         self.Body = self.Doc.addObject("PartDesign::Body", "Body")
         self.Body.newObject("PartDesign::AdditiveBox", "Base")
         self.Tool = self.Doc.addObject("Part::Box", "Tool")
@@ -500,18 +500,22 @@ class TestBinderFeatures(unittest.TestCase):
         Gui.updateGui()
         self.assertFalse(Gui.Control.activeDialog())
 
-    def testCommandsWrapSelectedBinder(self):
-        for command, operation, volume in (
-            ("PartDesign_AdditiveBinder", "Fuse", 1004),
-            ("PartDesign_SubtractiveBinder", "Cut", 996),
-            ("PartDesign_CommonBinder", "Common", 4),
+    def testBooleanConsumesSelectedBinder(self):
+        for index, operation, volume in (
+            (0, "Fuse", 1004),
+            (1, "Cut", 996),
+            (2, "Common", 4),
         ):
-            with self.subTest(command=command):
+            with self.subTest(operation=operation):
                 self.Binder.Visibility = True
                 Gui.Selection.addSelection(self.Binder)
-                Gui.runCommand(command)
+                Gui.runCommand("PartDesign_Boolean")
                 feature = self.Body.Tip
-                self.assertTrue(feature.isDerivedFrom("PartDesign::BinderBoolean"))
+                Gui.updateGui()
+                combo = Gui.getMainWindow().findChild(QtGui.QComboBox, "comboType")
+                self.assertIsNotNone(combo)
+                combo.setCurrentIndex(index)
+                self.assertTrue(feature.isDerivedFrom("PartDesign::Boolean"))
                 self.assertEqual(feature.Group, [self.Binder])
                 self.assertEqual(feature.Type, operation)
                 self.assertTrue(feature.isValid(), feature.getStatusString())
@@ -528,22 +532,12 @@ class TestBinderFeatures(unittest.TestCase):
             with self.subTest(original_visibility=visible):
                 self.Binder.Visibility = visible
                 Gui.Selection.addSelection(self.Binder)
-                Gui.runCommand("PartDesign_AdditiveBinder")
+                Gui.runCommand("PartDesign_Boolean")
                 self.assertFalse(self.Binder.Visibility)
                 self.closeTask(QtGui.QDialogButtonBox.Cancel)
                 self.assertEqual(self.Binder.Visibility, visible)
                 self.assertEqual(self.Body.Tip.Name, "Base")
                 self.assertEqual(self.Binder.Support, self.Support)
-
-    def testDropdownContainsBinderOperations(self):
-        Gui.updateGui()
-        operations = {"Additive Binder", "Subtractive Binder", "Common Binder"}
-        menus = [
-            {action.text().replace("&", "") for action in button.menu().actions()}
-            for button in Gui.getMainWindow().findChildren(QtGui.QToolButton)
-            if button.menu()
-        ]
-        self.assertTrue(any(operations <= menu for menu in menus))
 
     def testOrdinaryBooleanEmptyPassthroughCheckbox(self):
         self.Binder.BindMode = "Detached"
@@ -584,26 +578,6 @@ class TestBinderFeatures(unittest.TestCase):
         self.closeTask(QtGui.QDialogButtonBox.Cancel)
         self.assertTrue(feature.EmptyPassthrough)
         self.assertTrue(feature.recompute())
-
-    def testTaskSelectsBinderWithoutConvertingItToBody(self):
-        Gui.runCommand("PartDesign_BinderFeatures", 2)
-        feature = self.Body.Tip
-        feature_name = feature.Name
-        Gui.updateGui()
-        add = Gui.getMainWindow().findChild(QtGui.QToolButton, "buttonBodyAdd")
-        self.assertIsNotNone(add)
-        self.assertEqual(add.text(), "Add Binder")
-        add.click()
-        Gui.Selection.addSelection(self.Tool)
-        self.assertEqual(feature.Group, [])
-        Gui.Selection.addSelection(self.Binder)
-        self.assertEqual(feature.Group, [self.Binder])
-        self.assertTrue(feature.isValid(), feature.getStatusString())
-        self.assertAlmostEqual(feature.Shape.Volume, 4)
-        self.closeTask(QtGui.QDialogButtonBox.Cancel)
-        self.assertIsNone(self.Doc.getObject(feature_name))
-        self.assertEqual(self.Body.Tip.Name, "Base")
-        self.assertTrue(self.Binder.isValid())
 
 
 class TestDatumPlane(unittest.TestCase):

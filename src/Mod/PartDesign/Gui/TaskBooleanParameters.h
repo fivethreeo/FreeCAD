@@ -77,7 +77,6 @@ protected:
     void onSelectionChanged(const Gui::SelectionChanges& msg) override;
 
 private:
-    void updateBinderLabels();
     QWidget* proxy;
     std::unique_ptr<Ui_TaskBooleanParameters> ui;
     ViewProviderBoolean* BooleanView;

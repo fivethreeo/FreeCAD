@@ -2910,6 +2910,11 @@ void CmdPartDesignBoolean::activated(int iMsg)
             updateDocument = true;
             std::string bodyString = PartDesignGui::buildLinkListPythonStr(bodies);
             FCMD_OBJ_CMD(Feat, "addObjects(" << bodyString << ")");
+            for (auto* tool : bodies) {
+                if (tool->isDerivedFrom<PartDesign::SubShapeBinder>()) {
+                    FCMD_OBJ_HIDE(tool);
+                }
+            }
         }
     }
 
@@ -2925,110 +2930,6 @@ bool CmdPartDesignBoolean::isActive()
         return false;
     }
 }
-
-class CmdPartDesignBinder: public Gui::Command
-{
-public:
-    CmdPartDesignBinder(const char* name, int operation)
-        : Command(name)
-        , operation(operation)
-    {
-        sAppModule = "PartDesign";
-        sGroup = QT_TR_NOOP("PartDesign");
-        sPixmap = "PartDesign_Boolean";
-        eType = ForEdit;
-        switch (operation) {
-            case 0:
-                sMenuText = QT_TR_NOOP("Additive Binder");
-                sToolTipText = QT_TR_NOOP("Fuses existing SubShapeBinders with the active body");
-                break;
-            case 1:
-                sMenuText = QT_TR_NOOP("Subtractive Binder");
-                sToolTipText = QT_TR_NOOP("Cuts existing SubShapeBinders from the active body");
-                break;
-            case 2:
-                sMenuText = QT_TR_NOOP("Common Binder");
-                sToolTipText = QT_TR_NOOP("Intersects existing SubShapeBinders with the active body");
-                break;
-        }
-        sStatusTip = sToolTipText;
-    }
-
-    const char* className() const override
-    {
-        return "CmdPartDesignBinder";
-    }
-
-    bool isActive() override
-    {
-        if (!hasActiveDocument() || Gui::Control().activeDialog() || !PartDesignGui::getBody(false)) {
-            return false;
-        }
-        const auto selection = getSelection().getSelectionEx();
-        return std::ranges::all_of(selection, [](const Gui::SelectionObject& selected) {
-            auto* object = selected.getObject();
-            return object && object->isDerivedFrom<PartDesign::SubShapeBinder>();
-        });
-    }
-
-protected:
-    void activated(int) override
-    {
-        auto* body = PartDesignGui::getBody(true);
-        if (!body || !isActive()) {
-            return;
-        }
-        std::vector<App::DocumentObject*> binders;
-        for (auto& selected : getSelection().getSelectionEx()) {
-            binders.push_back(selected.getObject());
-        }
-        static const char* names[] = {"AdditiveBinder", "SubtractiveBinder", "CommonBinder"};
-        openCommand(QT_TRANSLATE_NOOP("Command", "Create Binder Feature"));
-        const auto name = getUniqueObjectName(names[operation], body);
-        FCMD_OBJ_CMD(body, "newObject('PartDesign::BinderBoolean','" << name << "')");
-        auto* feature = body->getDocument()->getObject(name.c_str());
-        FCMD_OBJ_CMD(feature, "Type = " << operation);
-        if (!binders.empty()) {
-            FCMD_OBJ_CMD(feature, "setObjects(" << PartDesignGui::buildLinkListPythonStr(binders) << ")");
-            for (auto* binder : binders) {
-                FCMD_OBJ_HIDE(binder);
-            }
-        }
-        finishFeature(this, feature, nullptr, false, !binders.empty());
-    }
-
-private:
-    int operation;
-};
-
-class CmdPartDesignBinderFeatures: public Gui::GroupCommand
-{
-public:
-    CmdPartDesignBinderFeatures()
-        : GroupCommand("PartDesign_BinderFeatures")
-    {
-        sAppModule = "PartDesign";
-        sGroup = QT_TR_NOOP("PartDesign");
-        sMenuText = QT_TR_NOOP("Binder Features");
-        sToolTipText = QT_TR_NOOP("Uses existing SubShapeBinders as body features");
-        sStatusTip = sToolTipText;
-        eType = ForEdit;
-        setCheckable(false);
-        addCommand("PartDesign_AdditiveBinder");
-        addCommand("PartDesign_SubtractiveBinder");
-        addCommand("PartDesign_CommonBinder");
-    }
-
-    const char* className() const override
-    {
-        return "CmdPartDesignBinderFeatures";
-    }
-
-    bool isActive() override
-    {
-        return hasActiveDocument() && !Gui::Control().activeDialog() && PartDesignGui::getBody(false);
-    }
-};
 
 // Command group for datums =============================================
 
@@ -3146,10 +3047,6 @@ void CreatePartDesignCommands()
     rcCmdMgr.addCommand(new CmdPartDesignMultiTransform());
 
     rcCmdMgr.addCommand(new CmdPartDesignBoolean());
-    rcCmdMgr.addCommand(new CmdPartDesignBinder("PartDesign_AdditiveBinder", 0));
-    rcCmdMgr.addCommand(new CmdPartDesignBinder("PartDesign_SubtractiveBinder", 1));
-    rcCmdMgr.addCommand(new CmdPartDesignBinder("PartDesign_CommonBinder", 2));
-    rcCmdMgr.addCommand(new CmdPartDesignBinderFeatures());
     rcCmdMgr.addCommand(new CmdPartDesignCompDatums());
     rcCmdMgr.addCommand(new CmdPartDesignCompSketches());
 }

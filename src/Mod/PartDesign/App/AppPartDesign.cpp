@@ -141,7 +141,6 @@ PyMOD_INIT_FUNC(_PartDesign)
     PartDesign::Point                       ::init();
     PartDesign::CoordinateSystem            ::init();
     PartDesign::Boolean                     ::init();
-    PartDesign::BinderBoolean               ::init();
     PartDesign::FeaturePrimitive            ::init();
     PartDesign::Box                         ::init();
     PartDesign::AdditiveBox                 ::init();

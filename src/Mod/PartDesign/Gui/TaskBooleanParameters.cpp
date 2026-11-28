@@ -39,7 +39,6 @@
 #include <Gui/ViewProvider.h>
 #include <Mod/PartDesign/App/Body.h>
 #include <Mod/PartDesign/App/FeatureBoolean.h>
-#include <Mod/PartDesign/App/ShapeBinder.h>
 
 #include "ui_TaskBooleanParameters.h"
 #include "TaskBooleanParameters.h"
@@ -77,15 +76,6 @@ public:
     {
         if (!boolean) {
             return false;
-        }
-
-        if (boolean->isDerivedFrom<PartDesign::BinderBoolean>()) {
-            if (document != boolean->getDocument()
-                || !object->isDerivedFrom<PartDesign::SubShapeBinder>()) {
-                notAllowedReason = QT_TR_NOOP("Only SubShapeBinders can be used as binder tools.");
-                return false;
-            }
-            return true;
         }
 
         auto* body = getBodyOfSelection(object);
@@ -154,18 +144,6 @@ TaskBooleanParameters::TaskBooleanParameters(ViewProviderBoolean* BooleanView, Q
         this,
         &TaskBooleanParameters::onEmptyPassthroughChanged
     );
-    updateBinderLabels();
-}
-
-void TaskBooleanParameters::updateBinderLabels()
-{
-    if (BooleanView->getObject()->isDerivedFrom<PartDesign::BinderBoolean>()) {
-        setHeaderText(tr("Binder Parameters"));
-        ui->buttonBodyAdd->setText(tr("Add Binder"));
-        ui->buttonBodyRemove->setText(tr("Remove Binder"));
-        ui->comboType->setItemText(0, tr("Additive"));
-        ui->comboType->setItemText(1, tr("Subtractive"));
-    }
 }
 
 void TaskBooleanParameters::onSelectionChanged(const Gui::SelectionChanges& msg)
@@ -190,17 +168,10 @@ void TaskBooleanParameters::onSelectionChanged(const Gui::SelectionChanges& msg)
             return;
         }
 
-        if (pcBoolean->isDerivedFrom<PartDesign::BinderBoolean>()) {
-            if (!pcBody->isDerivedFrom<PartDesign::SubShapeBinder>()) {
-                return;
-            }
-        }
-        else {
-            // if the selected object is not a body then get the body it is part of
-            pcBody = getBodyOfSelection(pcBody);
-            if (!pcBody || pcBody == pcBoolean->getFeatureBody()) {
-                return;
-            }
+        // if the selected object is not a body then get the body it is part of
+        pcBody = getBodyOfSelection(pcBody);
+        if (!pcBody || pcBody == pcBoolean->getFeatureBody()) {
+            return;
         }
         body = pcBody->getNameInDocument();
 
@@ -428,7 +399,6 @@ void TaskBooleanParameters::changeEvent(QEvent* e)
         ui->comboType->blockSignals(true);
         int index = ui->comboType->currentIndex();
         ui->retranslateUi(proxy);
-        updateBinderLabels();
         ui->comboType->setCurrentIndex(index);
         ui->comboType->blockSignals(false);
     }
@@ -484,12 +454,7 @@ bool TaskDlgBooleanParameters::accept()
     try {
         std::vector<std::string> bodies = parameter->getBodies();
         if (bodies.empty()) {
-            const bool binder = obj->isDerivedFrom<PartDesign::BinderBoolean>();
-            QMessageBox::warning(
-                parameter,
-                binder ? tr("Empty Binder List") : tr("Empty Body List"),
-                binder ? tr("The binder list cannot be empty") : tr("The body list cannot be empty")
-            );
+            QMessageBox::warning(parameter, tr("Empty Body List"), tr("The body list cannot be empty"));
             return false;
         }
         std::stringstream str;

@@ -148,8 +148,9 @@ class TestSubShapeBinder(unittest.TestCase):
 
         common_body = self.Doc.addObject("PartDesign::Body", "CommonBody")
         common_body.newObject("PartDesign::AdditiveBox", "CommonBase")
-        common = common_body.newObject("PartDesign::BinderBoolean", "BinderCommon")
+        common = common_body.newObject("PartDesign::Boolean", "Common")
         common.Type = "Common"
+        common.EmptyPassthrough = True
         common.setObjects([binder])
         self.Doc.recompute()
         self.assertTrue(common.isValid(), common.getStatusString())
@@ -162,7 +163,7 @@ class TestSubShapeBinder(unittest.TestCase):
         binder = self.Doc.getObject("Binder")
         self.assertTrue(binder.isValid())
         self.assertTrue(binder.Shape.isNull())
-        for operation in ("Fuse", "Cut", "BinderCommon"):
+        for operation in ("Fuse", "Cut", "Common"):
             feature = self.Doc.getObject(operation)
             self.assertTrue(feature.recompute(True), feature.getStatusString())
             self.assertTrue(feature.isValid(), feature.getStatusString())
@@ -175,8 +176,8 @@ class TestSubShapeBinder(unittest.TestCase):
         self.assertAlmostEqual(binder.Shape.Volume, 6)
         self.assertTrue(self.Doc.getObject("Cut").isValid())
         self.assertAlmostEqual(self.Doc.getObject("Cut").Shape.Volume, 994)
-        self.assertTrue(self.Doc.getObject("BinderCommon").isValid())
-        self.assertAlmostEqual(self.Doc.getObject("BinderCommon").Shape.Volume, 6)
+        self.assertTrue(self.Doc.getObject("Common").isValid())
+        self.assertAlmostEqual(self.Doc.getObject("Common").Shape.Volume, 6)
 
         binder.FirstLength = 0
         self.Doc.recompute()

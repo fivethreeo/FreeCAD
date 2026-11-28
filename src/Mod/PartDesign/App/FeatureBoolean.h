@@ -92,13 +92,4 @@ private:
     static const char* TypeEnums[];
 };
 
-class PartDesignExport BinderBoolean: public Boolean
-{
-    PROPERTY_HEADER_WITH_OVERRIDE(PartDesign::BinderBoolean);
-
-public:
-    BinderBoolean();
-    App::DocumentObjectExecReturn* execute() override;
-};
-
 }  // namespace PartDesign
