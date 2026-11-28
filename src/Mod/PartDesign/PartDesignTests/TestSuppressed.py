@@ -86,6 +86,84 @@ class TestSuppressed(unittest.TestCase):
             "Fillet should have SuppressibleExtension",
         )
 
+    def testAllSuppressedBodyIsEmptyAndRecovers(self):
+        self._createBodyWithPadAndFillet()
+        volume = self.Body.Shape.Volume
+        self.Doc.openTransaction("Suppress all features")
+        self.Pad.Suppressed = True
+        self.Fillet.Suppressed = True
+        self.Doc.recompute()
+        self.Doc.commitTransaction()
+        self.assertTrue(self.Body.isValid())
+        self.assertTrue(self.Body.Shape.isNull())
+        self.assertEqual(self.Body.Tip, self.Fillet)
+
+        self.Doc.undo()
+        self.Doc.recompute()
+        self.assertTrue(self.Body.isValid())
+        self.assertAlmostEqual(self.Body.Shape.Volume, volume)
+        self.Doc.redo()
+        self.Doc.recompute()
+        self.assertTrue(self.Body.isValid())
+        self.assertTrue(self.Body.Shape.isNull())
+
+        with tempfile.TemporaryDirectory(prefix="freecad_test_suppressed_") as tmpdir:
+            filepath = os.path.join(tmpdir, "empty_body.FCStd")
+            self.Doc.saveAs(filepath)
+            FreeCAD.closeDocument(self.Doc.Name)
+            self.Doc = FreeCAD.openDocument(filepath)
+            self.Doc.recompute(None, True)
+            self.Body = self.Doc.getObject("Body")
+            self.assertTrue(self.Body.isValid())
+            self.assertTrue(self.Body.Shape.isNull())
+            self.assertEqual(self.Body.Tip, self.Doc.getObject("Fillet"))
+
+        self.Doc.getObject("Pad").Suppressed = False
+        self.Doc.recompute()
+        self.assertTrue(self.Body.isValid())
+        self.assertTrue(self.Body.Shape.isValid())
+        self.assertAlmostEqual(self.Body.Shape.Volume, 1000)
+        self.Doc.getObject("Fillet").Suppressed = False
+        self.Doc.recompute()
+        self.assertTrue(self.Doc.getObject("Fillet").isValid())
+        self.assertTrue(self.Body.isValid())
+        self.assertAlmostEqual(self.Body.Shape.Volume, volume)
+
+    def testSuppressedTipDoesNotHideEmptyUnsuppressedBase(self):
+        body = self.Doc.addObject("PartDesign::Body", "Body")
+        base = body.newObject("PartDesign::Feature", "EmptyBase")
+        tip = body.newObject("PartDesign::Feature", "Tip")
+        tip.Suppressed = True
+        self.Doc.recompute()
+        self.assertTrue(base.isValid())
+        self.assertTrue(tip.isValid())
+        self.assertFalse(body.isValid())
+        self.assertIn("Tip shape is empty", body.getStatusString())
+
+        base.Suppressed = True
+        self.Doc.recompute()
+        self.assertTrue(body.isValid())
+        self.assertTrue(body.Shape.isNull())
+
+        tip.BaseFeature = None
+        self.Doc.recompute()
+        self.assertFalse(body.isValid())
+        self.assertIn("Tip shape is empty", body.getStatusString())
+
+    def testSuppressedBodyIgnoresFeaturesAfterTip(self):
+        body = self.Doc.addObject("PartDesign::Body", "Body")
+        first = body.newObject("PartDesign::AdditiveBox", "First")
+        later = body.newObject("PartDesign::AdditiveBox", "Later")
+        self.Doc.recompute()
+        body.Tip = first
+        first.Suppressed = True
+        self.Doc.recompute()
+        self.assertFalse(later.Suppressed)
+        self.assertTrue(later.isValid())
+        self.assertTrue(body.isValid())
+        self.assertTrue(body.Shape.isNull())
+        self.assertEqual(body.Tip, first)
+
     def testSuppressChangesShape(self):
         """Suppressing a feature should change the body shape."""
         self._createBodyWithPadAndFillet()

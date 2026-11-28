@@ -41,6 +41,7 @@
 
 #include "FeatureBoolean.h"
 #include "Body.h"
+#include "ShapeBinder.h"
 
 FC_LOG_LEVEL_INIT("PartDesign", true, true);
 
@@ -59,6 +60,13 @@ Boolean::Boolean()
     ADD_PROPERTY(Type, ((long)0));
     Type.setEnums(TypeEnums);
     ADD_PROPERTY_TYPE(
+        EmptyPassthrough,
+        (false),
+        "Boolean",
+        App::Prop_None,
+        "Skip valid empty tools for all Boolean operations"
+    );
+    ADD_PROPERTY_TYPE(
         UseLegacyBodyPlacement,
         (App::GetApplication().isRestoring()),
         "Compatibility",
@@ -73,7 +81,7 @@ Boolean::Boolean()
 
 short Boolean::mustExecute() const
 {
-    if (Group.isTouched() || UseLegacyBodyPlacement.isTouched()) {
+    if (Group.isTouched() || UseLegacyBodyPlacement.isTouched() || EmptyPassthrough.isTouched()) {
         return 1;
     }
     return PartDesign::Feature::mustExecute();
@@ -254,17 +262,56 @@ App::DocumentObjectExecReturn* Boolean::execute()
         tools.pop_back();
     }
 
-    if (baseTopShape.getShape().IsNull()) {
+    if (baseTopShape.isNull() || (EmptyPassthrough.getValue() && baseTopShape.isEmpty())) {
         return new App::DocumentObjectExecReturn(
             QT_TRANSLATE_NOOP("Exception", "Cannot do boolean operation with invalid base shape")
         );
     }
 
+    const auto isValidEmptyTool = [](App::DocumentObject* object, const TopoShape& shape) {
+        if (!object || !object->isDerivedFrom<Part::Feature>() || !object->isAttachedToDocument()
+            || !object->isValid() || (!shape.isNull() && !shape.isValid())) {
+            return false;
+        }
+        auto* binder = freecad_cast<PartDesign::SubShapeBinder*>(object);
+        if (!binder) {
+            return true;
+        }
+        const auto& supports = binder->Support.getSubListValues();
+        for (const auto& support : supports) {
+            auto* source = support.getValue();
+            if (binder->BindCopyOnChange.getValue() == 2 && supports.size() == 1) {
+                auto* copy = freecad_cast<App::PropertyXLinkSub*>(
+                    binder->getPropertyByName("_CopiedLink")
+                );
+                source = copy ? copy->getValue() : nullptr;
+            }
+            if (!source || !source->isAttachedToDocument() || !source->isValid()) {
+                return false;
+            }
+            for (const auto& sub : support.getSubValues()) {
+                if (!sub.empty()
+                    && Part::Feature::getTopoShape(
+                           source,
+                           Part::ShapeOption::NeedSubElement | Part::ShapeOption::ResolveLink,
+                           sub.c_str()
+                    )
+                           .isNull()) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+
     std::vector<TopoShape> shapes;
     shapes.push_back(baseTopShape);
     for (auto it = tools.begin(); it < tools.end(); ++it) {
         auto shape = getBooleanTopoShape(*it);
-        if (shape.isNull()) {
+        if (shape.isNull() || (EmptyPassthrough.getValue() && shape.isEmpty())) {
+            if (EmptyPassthrough.getValue() && isValidEmptyTool(*it, shape)) {
+                continue;
+            }
             return new App::DocumentObjectExecReturn(
                 QT_TRANSLATE_NOOP("Exception", "Tool shape is null")
             );
@@ -273,7 +320,7 @@ App::DocumentObjectExecReturn* Boolean::execute()
     }
     TopoShape result(baseTopShape);
 
-    if (!tools.empty()) {
+    if (shapes.size() > 1) {
         const char* op = nullptr;
 
         if (type == "Fuse") {
@@ -359,11 +406,16 @@ void Boolean::updatePreviewShape()
         std::vector<TopoShape> shapes;
 
         for (auto& obj : Group.getValues()) {
-            shapes.push_back(getBooleanTopoShape(obj));
+            auto shape = getBooleanTopoShape(obj);
+            if (!shape.isNull()) {
+                shapes.push_back(shape);
+            }
         }
 
         TopoShape result;
-        result.makeCompound(shapes);
+        if (!shapes.empty()) {
+            result.makeCompound(shapes);
+        }
 
         PreviewShape.setValue(result.getShape());
         return;

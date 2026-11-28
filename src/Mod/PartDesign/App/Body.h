@@ -148,6 +148,9 @@ public:
     // a body is solid if it has features that are solid according to member isSolidFeature.
     bool isSolid();
 
+    /// Whether the Tip's contributing chain is valid, fully suppressed, and empty.
+    bool isFullySuppressed();
+
 protected:
     void onSettingDocument() override;
 

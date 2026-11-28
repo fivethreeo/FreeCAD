@@ -60,12 +60,14 @@ public:
 
     const std::vector<std::string> getBodies() const;
     int getType() const;
+    bool getEmptyPassthrough() const;
 
 private Q_SLOTS:
     void onButtonBodyAdd(const bool checked);
     void onButtonBodyRemove(const bool checked);
     void onBodyDeleted();
     void onTypeChanged(int index);
+    void onEmptyPassthroughChanged(bool enabled);
 
 protected:
     void exitSelectionMode();

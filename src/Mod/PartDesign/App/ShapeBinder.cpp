@@ -43,6 +43,7 @@
 #include <App/ElementNamingUtils.h>
 #include <Mod/Part/App/TopoShape.h>
 
+#include "Body.h"
 #include "ShapeBinder.h"
 #include "Mod/Part/App/TopoShapeOpCode.h"
 #include "Base/Tools.h"
@@ -598,6 +599,7 @@ void SubShapeBinder::update(SubShapeBinder::UpdateOption options)
     std::vector<Part::TopoShape> shapes;
     std::vector<std::pair<int, int>> shapeOwners;
     std::vector<const Base::Matrix4D*> shapeMats;
+    bool unresolvedSupport = false;
 
     bool forced = (Shape.getValue().IsNull() || (options & UpdateForced)) ? true : false;
     bool init = (!forced && (options & UpdateForced)) ? true : false;
@@ -638,6 +640,7 @@ void SubShapeBinder::update(SubShapeBinder::UpdateOption options)
         ++idx;
         auto obj = l.getValue();
         if (!obj || !obj->isAttachedToDocument()) {
+            unresolvedSupport = true;
             continue;
         }
         auto res = mats.emplace(obj, Base::Matrix4D());
@@ -800,6 +803,13 @@ void SubShapeBinder::update(SubShapeBinder::UpdateOption options)
                     shapeOwners.emplace_back(sidx, subidx);
                     shapeMats.push_back(&res.first->second);
                 }
+                else {
+                    auto* body = freecad_cast<PartDesign::Body*>(obj);
+                    if (!sub.empty() || !obj->isValid()
+                        || (body && body->Tip.getValue() && !body->isFullySuppressed())) {
+                        unresolvedSupport = true;
+                    }
+                }
             }
             catch (Base::Exception& e) {
                 e.reportException();
@@ -891,7 +901,9 @@ void SubShapeBinder::update(SubShapeBinder::UpdateOption options)
         }
 
         if (shapes.empty()) {
-            // Shape.resetElementMapVersion();
+            if (!unresolvedSupport) {
+                Shape.setValue(result);
+            }
             return;
         }
         result.makeElementCompound(shapes);

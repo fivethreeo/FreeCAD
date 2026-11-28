@@ -48,6 +48,7 @@ public:
 
     /// The type of the boolean operation
     App::PropertyEnumeration Type;
+    App::PropertyBool EmptyPassthrough;
     /**
      * Compatibility property to preserve the historic transformed-body Boolean behavior
      * in restored documents. New Boolean features use Body-local linked geometry.

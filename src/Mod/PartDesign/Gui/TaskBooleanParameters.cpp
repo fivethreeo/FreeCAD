@@ -137,6 +137,13 @@ TaskBooleanParameters::TaskBooleanParameters(ViewProviderBoolean* BooleanView, Q
 
     int index = pcBoolean->Type.getValue();
     ui->comboType->setCurrentIndex(index);
+    ui->checkEmptyPassthrough->setChecked(pcBoolean->EmptyPassthrough.getValue());
+    connect(
+        ui->checkEmptyPassthrough,
+        &QCheckBox::toggled,
+        this,
+        &TaskBooleanParameters::onEmptyPassthroughChanged
+    );
 }
 
 void TaskBooleanParameters::onSelectionChanged(const Gui::SelectionChanges& msg)
@@ -320,6 +327,18 @@ const std::vector<std::string> TaskBooleanParameters::getBodies() const
     return result;
 }
 
+void TaskBooleanParameters::onEmptyPassthroughChanged(bool enabled)
+{
+    auto* boolean = BooleanView->getObject<PartDesign::Boolean>();
+    boolean->EmptyPassthrough.setValue(enabled);
+    boolean->getDocument()->recomputeFeature(boolean);
+}
+
+bool TaskBooleanParameters::getEmptyPassthrough() const
+{
+    return ui->checkEmptyPassthrough->isChecked();
+}
+
 int TaskBooleanParameters::getType() const
 {
     return ui->comboType->currentIndex();
@@ -330,7 +349,7 @@ void TaskBooleanParameters::onBodyDeleted()
     PartDesign::Boolean* pcBoolean = BooleanView->getObject<PartDesign::Boolean>();
     std::vector<App::DocumentObject*> bodies = pcBoolean->Group.getValues();
     int index = ui->listWidgetBodies->currentRow();
-    if (index < 0 && (size_t)index > bodies.size()) {
+    if (index < 0 || (size_t)index >= bodies.size()) {
         return;
     }
 
@@ -381,6 +400,7 @@ void TaskBooleanParameters::changeEvent(QEvent* e)
         int index = ui->comboType->currentIndex();
         ui->retranslateUi(proxy);
         ui->comboType->setCurrentIndex(index);
+        ui->comboType->blockSignals(false);
     }
 }
 
@@ -446,6 +466,10 @@ bool TaskDlgBooleanParameters::accept()
         str << "])";
         Gui::Command::runCommand(Gui::Command::Doc, str.str().c_str());
         FCMD_OBJ_CMD(obj, "Type = " << parameter->getType());
+        FCMD_OBJ_CMD(
+            obj,
+            "EmptyPassthrough = " << (parameter->getEmptyPassthrough() ? "True" : "False")
+        );
 
         Gui::Command::doCommand(Gui::Command::Doc, "App.ActiveDocument.recompute()");
         Gui::Command::doCommand(Gui::Command::Gui, "Gui.activeDocument().resetEdit()");

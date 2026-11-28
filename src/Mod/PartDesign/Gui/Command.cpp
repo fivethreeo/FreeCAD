@@ -2910,6 +2910,11 @@ void CmdPartDesignBoolean::activated(int iMsg)
             updateDocument = true;
             std::string bodyString = PartDesignGui::buildLinkListPythonStr(bodies);
             FCMD_OBJ_CMD(Feat, "addObjects(" << bodyString << ")");
+            for (auto* tool : bodies) {
+                if (tool->isDerivedFrom<PartDesign::SubShapeBinder>()) {
+                    FCMD_OBJ_HIDE(tool);
+                }
+            }
         }
     }
 

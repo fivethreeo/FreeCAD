@@ -24,6 +24,7 @@
 import unittest
 
 import FreeCAD
+import Part
 from pivy import coin
 
 App = FreeCAD
@@ -61,6 +62,98 @@ class TestBoolean(unittest.TestCase):
         self.Doc.recompute()
         self.assertAlmostEqual(self.BooleanFuse.Shape.Volume, 1500)
 
+    def testFullySuppressedBinderIsNoOpForFuseAndCut(self):
+        source = self.Doc.addObject("PartDesign::Body", "SourceBody")
+        tool = source.newObject("PartDesign::AdditiveBox", "Tool")
+        tool.Length = tool.Width = tool.Height = 2
+        tool.Placement.Base = App.Vector(9, 0, 0)
+        binder = self.Doc.addObject("PartDesign::SubShapeBinder", "Binder")
+        binder.Support = [(source, [""])]
+
+        features = []
+        for operation, volume in (("Fuse", 1004), ("Cut", 996)):
+            body = self.Doc.addObject("PartDesign::Body", operation + "Body")
+            base = body.newObject("PartDesign::AdditiveBox", operation + "Base")
+            base.Length = base.Width = base.Height = 10
+            feature = body.newObject("PartDesign::Boolean", operation)
+            feature.Type = operation
+            feature.EmptyPassthrough = True
+            feature.setObjects([binder])
+            features.append((body, feature, volume))
+        self.Doc.recompute()
+        for body, feature, volume in features:
+            self.assertTrue(feature.isValid(), feature.getStatusString())
+            self.assertAlmostEqual(body.Shape.Volume, volume)
+
+        tool.Suppressed = True
+        self.Doc.recompute()
+        self.assertTrue(source.isValid())
+        self.assertTrue(binder.isValid())
+        self.assertTrue(binder.Shape.isNull())
+        for body, feature, _ in features:
+            with self.subTest(operation=feature.Type):
+                self.assertTrue(feature.isValid(), feature.getStatusString())
+                self.assertTrue(body.isValid(), body.getStatusString())
+                self.assertAlmostEqual(feature.Shape.Volume, 1000)
+                self.assertAlmostEqual(body.Shape.Volume, 1000)
+
+        tool.Suppressed = False
+        self.Doc.recompute()
+        for body, feature, volume in features:
+            self.assertTrue(feature.isValid(), feature.getStatusString())
+            self.assertAlmostEqual(body.Shape.Volume, volume)
+
+    def testFullySuppressedBinderDoesNotSkipOtherTools(self):
+        source = self.Doc.addObject("PartDesign::Body", "SourceBody")
+        suppressed = source.newObject("PartDesign::AdditiveBox", "SuppressedTool")
+        suppressed.Suppressed = True
+        binder = self.Doc.addObject("PartDesign::SubShapeBinder", "Binder")
+        binder.Support = [(source, [""])]
+        tool = self.Doc.addObject("Part::Box", "Tool")
+        tool.Length = tool.Width = tool.Height = 2
+        tool.Placement.Base = App.Vector(9, 0, 0)
+
+        for operation, volume in (("Fuse", 1004), ("Cut", 996)):
+            body = self.Doc.addObject("PartDesign::Body", operation + "Body")
+            base = body.newObject("PartDesign::AdditiveBox", operation + "Base")
+            base.Length = base.Width = base.Height = 10
+            feature = body.newObject("PartDesign::Boolean", operation)
+            feature.Type = operation
+            feature.EmptyPassthrough = True
+            feature.setObjects([binder, tool])
+            self.Doc.recompute()
+            with self.subTest(operation=operation):
+                self.assertTrue(binder.isValid())
+                self.assertTrue(binder.Shape.isNull())
+                self.assertTrue(feature.isValid(), feature.getStatusString())
+                self.assertAlmostEqual(body.Shape.Volume, volume)
+
+    def testOtherEmptyBinderToolsRemainErrors(self):
+        source = self.Doc.addObject("PartDesign::Body", "SourceBody")
+        source.newObject("PartDesign::AdditiveBox", "SuppressedTool").Suppressed = True
+        empty = self.Doc.addObject("Part::Feature", "Empty")
+        cases = (
+            ("PlainEmpty", empty, "", ("Fuse", "Cut")),
+            ("Unresolved", source, "Face999", ("Fuse", "Cut")),
+            ("Common", source, "", ("Common",)),
+        )
+        for name, support, sub, operations in cases:
+            binder = self.Doc.addObject("PartDesign::SubShapeBinder", name + "Binder")
+            binder.Support = [(support, [sub])]
+            for operation in operations:
+                body = self.Doc.addObject("PartDesign::Body", name + operation + "Body")
+                base = body.newObject("PartDesign::AdditiveBox", name + operation + "Base")
+                base.Length = base.Width = base.Height = 10
+                feature = body.newObject("PartDesign::Boolean", name + operation)
+                feature.Type = operation
+                feature.setObjects([binder])
+                self.Doc.recompute()
+                with self.subTest(support=name, operation=operation):
+                    self.assertTrue(binder.isValid())
+                    self.assertTrue(binder.Shape.isNull())
+                    self.assertFalse(feature.isValid())
+                    self.assertIn("Tool shape is null", feature.getStatusString())
+
     def testBooleanCutCase(self):
         self.Body = self.Doc.addObject("PartDesign::Body", "Body")
         self.Box = self.Doc.addObject("PartDesign::AdditiveBox", "Box")
@@ -88,6 +181,84 @@ class TestBoolean(unittest.TestCase):
         self.BooleanCut.Type = 1
         self.Doc.recompute()
         self.assertAlmostEqual(self.BooleanCut.Shape.Volume, 500)
+
+    def testEmptyPassthroughAcceptsAllValidEmptyToolKinds(self):
+        empty = self.Doc.addObject("Part::Feature", "Empty")
+        compound = self.Doc.addObject("Part::Feature", "EmptyCompound")
+        compound.Shape = Part.makeCompound([])
+        empty_body = self.Doc.addObject("PartDesign::Body", "EmptyBody")
+        suppressed = self.Doc.addObject("PartDesign::Body", "SuppressedBody")
+        suppressed.newObject("PartDesign::AdditiveBox", "SuppressedTool").Suppressed = True
+        binder = self.Doc.addObject("PartDesign::SubShapeBinder", "EmptyBinder")
+        binder.Support = [(empty, [""])]
+        detached = self.Doc.addObject("PartDesign::SubShapeBinder", "DetachedBinder")
+        detached.BindMode = "Detached"
+        detached.BindCopyOnChange = "Mutated"
+        self.Doc.recompute()
+        candidates = (empty, compound, empty_body, suppressed, binder, detached)
+        for operation in ("Fuse", "Cut", "Common"):
+            body = self.Doc.addObject("PartDesign::Body", operation + "Body")
+            body.newObject("PartDesign::AdditiveBox", operation + "Base")
+            feature = body.newObject("PartDesign::Boolean", operation)
+            feature.Type = operation
+            for tool in candidates:
+                with self.subTest(operation=operation, tool=tool.Name):
+                    feature.EmptyPassthrough = False
+                    feature.setObjects([tool])
+                    self.Doc.recompute()
+                    if tool.Shape.isNull():
+                        self.assertFalse(feature.isValid())
+                        self.assertIn("Tool shape is null", feature.getStatusString())
+                    feature.EmptyPassthrough = True
+                    self.Doc.recompute()
+                    self.assertTrue(feature.isValid(), feature.getStatusString())
+                    self.assertTrue(body.isValid(), body.getStatusString())
+                    self.assertAlmostEqual(body.Shape.Volume, 1000)
+
+    def testEmptyPassthroughKeepsLiveToolsAndRejectsUnresolvedReferences(self):
+        empty = self.Doc.addObject("Part::Feature", "Empty")
+        live = self.Doc.addObject("Part::Box", "Live")
+        live.Length = live.Width = live.Height = 2
+        live.Placement.Base = App.Vector(9, 0, 0)
+        unresolved = self.Doc.addObject("PartDesign::SubShapeBinder", "Unresolved")
+        unresolved.Support = [(empty, ["Face999"])]
+        for operation, volume in (("Fuse", 1004), ("Cut", 996), ("Common", 4)):
+            body = self.Doc.addObject("PartDesign::Body", operation + "Body")
+            body.newObject("PartDesign::AdditiveBox", operation + "Base")
+            feature = body.newObject("PartDesign::Boolean", operation)
+            feature.Type = operation
+            feature.EmptyPassthrough = True
+            feature.setObjects([empty, live])
+            self.Doc.recompute()
+            with self.subTest(operation=operation):
+                self.assertTrue(feature.isValid(), feature.getStatusString())
+                self.assertAlmostEqual(body.Shape.Volume, volume)
+                feature.setObjects([unresolved, live])
+                self.Doc.recompute()
+                self.assertFalse(feature.isValid())
+
+    def testEmptyPassthroughDoesNotIgnoreInvalidToolsOrEmptyBase(self):
+        invalid = self.Doc.addObject("PartDesign::Body", "InvalidBody")
+        invalid.addProperty("App::PropertyFloat", "InvalidLength")
+        tool = invalid.newObject("PartDesign::AdditiveBox", "InvalidTool")
+        tool.setExpression("Length", "href(InvalidBody.InvalidLength)")
+        empty = self.Doc.addObject("Part::Feature", "Empty")
+        for operation in ("Fuse", "Cut", "Common"):
+            body = self.Doc.addObject("PartDesign::Body", operation + "Body")
+            base = body.newObject("PartDesign::AdditiveBox", operation + "Base")
+            feature = body.newObject("PartDesign::Boolean", operation)
+            feature.Type = operation
+            feature.EmptyPassthrough = True
+            feature.setObjects([tool])
+            self.Doc.recompute()
+            with self.subTest(operation=operation):
+                self.assertFalse(tool.isValid())
+                self.assertFalse(feature.recompute())
+                self.assertFalse(feature.isValid())
+                feature.setObjects([empty])
+                base.Shape = Part.makeCompound([])
+                self.assertFalse(feature.recompute())
+                self.assertIn("invalid base shape", feature.getStatusString())
 
     def testBooleanCommonCase(self):
         self.Body = self.Doc.addObject("PartDesign::Body", "Body")

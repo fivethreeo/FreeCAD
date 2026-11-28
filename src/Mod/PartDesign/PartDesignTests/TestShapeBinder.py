@@ -23,6 +23,8 @@
 
 import unittest
 import math
+import os
+import tempfile
 
 import FreeCAD
 from FreeCAD import Base
@@ -62,6 +64,125 @@ class TestSubShapeBinder(unittest.TestCase):
 
     def tearDown(self):
         FreeCAD.closeDocument("PartDesignTestSubShapeBinder")
+
+    def testEmptySupportClearsShapeAndRecovers(self):
+        source = self.Doc.addObject("Part::Feature", "Source")
+        source.Shape = Part.makeBox(1, 2, 3)
+        binder = self.Doc.addObject("PartDesign::SubShapeBinder", "Binder")
+        binder.Support = [(source, [""])]
+        self.Doc.recompute()
+        self.assertAlmostEqual(binder.Shape.Volume, 6)
+
+        source.Shape = Part.Shape()
+        self.Doc.recompute()
+        self.assertTrue(binder.isValid())
+        self.assertTrue(binder.Shape.isNull())
+
+        source.Shape = Part.makeBox(2, 2, 3)
+        self.Doc.recompute()
+        self.assertTrue(binder.isValid())
+        self.assertAlmostEqual(binder.Shape.Volume, 12)
+
+        binder.Support = [(source, ["Face999"])]
+        self.Doc.recompute()
+        self.assertFalse(binder.Shape.isNull())
+        self.assertAlmostEqual(binder.Shape.Volume, 12)
+
+        empty_body = self.Doc.addObject("PartDesign::Body", "EmptyBody")
+        binder.Support = [(empty_body, [""])]
+        self.Doc.recompute()
+        self.assertTrue(binder.isValid())
+        self.assertTrue(binder.Shape.isNull())
+
+    def testCopyOnChangeAllSuppressedBody(self):
+        tmpdir = tempfile.TemporaryDirectory(prefix="freecad_test_binder_")
+        self.addCleanup(tmpdir.cleanup)
+        filepath = os.path.join(tmpdir.name, self.Doc.Name + ".FCStd")
+        body = self.Doc.addObject("PartDesign::Body", "Template")
+        body.addProperty("App::PropertyFloat", "FirstLength")
+        body.setPropertyStatus("FirstLength", "CopyOnChange")
+        body.FirstLength = 1
+        for name, length in (("First", 1), ("Second", 2)):
+            prop = "Enabled" + name
+            body.addProperty("App::PropertyBool", prop)
+            body.setPropertyStatus(prop, "CopyOnChange")
+            setattr(body, prop, True)
+            box = body.newObject("PartDesign::AdditiveBox", name)
+            box.Length = length
+            box.Width = 2
+            box.Height = 3
+            box.setExpression("Suppressed", f"href(Template.{prop}) == 0")
+            if name == "First":
+                box.setExpression("Length", "href(Template.FirstLength)")
+        self.Doc.recompute()
+        self.Doc.saveAs(filepath)
+        binder = self.Doc.addObject("PartDesign::SubShapeBinder", "Binder")
+        binder.BindCopyOnChange = "Enabled"
+        binder.Support = [(body, [""])]
+        self.Doc.recompute()
+        self.assertAlmostEqual(binder.Shape.Volume, 12)
+
+        binder.EnabledFirst = False
+        self.Doc.recompute()
+        binder.EnabledSecond = False
+        self.Doc.recompute()
+        self.assertTrue(binder.isValid())
+        self.assertTrue(binder.Shape.isNull())
+        self.assertTrue(binder._CopiedLink[0].isValid())
+        self.assertTrue(binder._CopiedLink[0].Shape.isNull())
+        self.assertEqual(binder._CopiedLink[0].Tip.Name, "Second")
+        self.assertTrue(body.EnabledFirst)
+        self.assertTrue(body.EnabledSecond)
+        self.assertAlmostEqual(body.Shape.Volume, 12)
+
+        target = self.Doc.addObject("PartDesign::Body", "TargetBody")
+        target.newObject("PartDesign::AdditiveBox", "TargetBase")
+        for operation in ("Fuse", "Cut"):
+            feature = target.newObject("PartDesign::Boolean", operation)
+            feature.Type = operation
+            feature.EmptyPassthrough = True
+            feature.setObjects([binder])
+            self.Doc.recompute()
+            self.assertTrue(feature.isValid(), feature.getStatusString())
+            self.assertAlmostEqual(feature.Shape.Volume, 1000)
+
+        common_body = self.Doc.addObject("PartDesign::Body", "CommonBody")
+        common_body.newObject("PartDesign::AdditiveBox", "CommonBase")
+        common = common_body.newObject("PartDesign::Boolean", "Common")
+        common.Type = "Common"
+        common.EmptyPassthrough = True
+        common.setObjects([binder])
+        self.Doc.recompute()
+        self.assertTrue(common.isValid(), common.getStatusString())
+        self.assertAlmostEqual(common.Shape.Volume, 1000)
+
+        self.Doc.saveAs(filepath)
+        FreeCAD.closeDocument(self.Doc.Name)
+        self.Doc = FreeCAD.openDocument(filepath)
+        self.Doc.recompute(None, True)
+        binder = self.Doc.getObject("Binder")
+        self.assertTrue(binder.isValid())
+        self.assertTrue(binder.Shape.isNull())
+        for operation in ("Fuse", "Cut", "Common"):
+            feature = self.Doc.getObject(operation)
+            self.assertTrue(feature.recompute(True), feature.getStatusString())
+            self.assertTrue(feature.isValid(), feature.getStatusString())
+            self.assertAlmostEqual(feature.Shape.Volume, 1000)
+
+        binder.EnabledFirst = True
+        self.Doc.recompute()
+        self.assertTrue(binder.isValid())
+        self.assertTrue(binder.Shape.isValid())
+        self.assertAlmostEqual(binder.Shape.Volume, 6)
+        self.assertTrue(self.Doc.getObject("Cut").isValid())
+        self.assertAlmostEqual(self.Doc.getObject("Cut").Shape.Volume, 994)
+        self.assertTrue(self.Doc.getObject("Common").isValid())
+        self.assertAlmostEqual(self.Doc.getObject("Common").Shape.Volume, 6)
+
+        binder.FirstLength = 0
+        self.Doc.recompute()
+        self.assertFalse(binder.isValid())
+        self.assertIn("Copy on change failed", binder.getStatusString())
 
     def testOffsetBinder(self):
         # See PR 7445
