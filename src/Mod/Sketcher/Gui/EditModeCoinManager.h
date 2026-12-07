@@ -271,6 +271,7 @@ public:
     void setPositionText(const Base::Vector2d& Pos);
     void resetPositionText();
     void setAxisPickStyle(bool on);
+    void setAxesVisibility(bool visible);
     //@}
 
     /** @name handle preselection and selection of points */

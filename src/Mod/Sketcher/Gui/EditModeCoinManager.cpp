@@ -44,6 +44,7 @@
 #include <Inventor/nodes/SoMaterial.h>
 #include <Inventor/nodes/SoPickStyle.h>
 #include <Inventor/nodes/SoSeparator.h>
+#include <Inventor/nodes/SoSwitch.h>
 #include <Inventor/nodes/SoText2.h>
 #include <Inventor/nodes/SoTranslation.h>
 
@@ -967,6 +968,7 @@ EditModeCoinManager::EditModeCoinManager(ViewProviderSketch& vp)
     );
     // Create Edit Mode Scenograph
     createEditModeInventorNodes();
+    setAxesVisibility(viewProvider.ShowAxes.getValue());
 
     // Create parameter observer and initialise watched parameters
     pObserver = std::make_unique<EditModeCoinManager::ParameterObserver>(*this);
@@ -1495,6 +1497,10 @@ bool EditModeCoinManager::detectAxisPreselection(
     PreselectionResult& result
 )
 {
+    if (!viewProvider.ShowAxes.getValue()) {
+        return false;
+    }
+
     for (int i = 0; i < points.getLength(); ++i) {
         SoPickedPoint* point = points[i];
         if (!point) {
@@ -1721,6 +1727,14 @@ void EditModeCoinManager::setOriginPointMarker(bool hollow)
         = Gui::Inventor::MarkerBitmaps::getMarkerIndex(markerName, drawingParameters.markerSize);
 }
 
+void EditModeCoinManager::setAxesVisibility(bool visible)
+{
+    const int whichChild = visible ? SO_SWITCH_ALL : SO_SWITCH_NONE;
+    editModeScenegraphNodes.AxesSwitch->whichChild = whichChild;
+    editModeScenegraphNodes.OriginSwitch->whichChild = whichChild;
+    editModeScenegraphNodes.AxesOriginOccludedSwitch->whichChild = whichChild;
+}
+
 
 void EditModeCoinManager::updateGeometryLayersConfiguration()
 {
@@ -1744,10 +1758,13 @@ void EditModeCoinManager::createEditModeInventorNodes()
     const SbVec3f unstretchedAxis[2] = {SbVec3f(0.0f, 0.0f, 0.0f), SbVec3f(0.0f, 0.0f, 0.0f)};
 
     SoGroup* crossRoot = new Gui::SoSkipBoundingGroup;
+    editModeScenegraphNodes.AxesSwitch = new SoSwitch;
+    editModeScenegraphNodes.AxesSwitch->setName("AxesSwitch");
+    editModeScenegraphNodes.AxesSwitch->addChild(crossRoot);
     editModeScenegraphNodes.pickStyleAxes = new SoPickStyle();
     editModeScenegraphNodes.pickStyleAxes->style = SoPickStyle::SHAPE;
     crossRoot->addChild(editModeScenegraphNodes.pickStyleAxes);
-    editModeScenegraphNodes.EditRoot->addChild(crossRoot);
+    editModeScenegraphNodes.EditRoot->addChild(editModeScenegraphNodes.AxesSwitch);
 
     editModeScenegraphNodes.RootCrossDrawStyle = new SoDrawStyle;
     editModeScenegraphNodes.RootCrossDrawStyle->setName("RootCrossDrawStyle");
@@ -1797,7 +1814,10 @@ void EditModeCoinManager::createEditModeInventorNodes()
     // stuff for the Origin Point
     SoGroup* originPointRoot = new Gui::SoSkipBoundingGroup;
     originPointRoot->setName("OriginPointRoot_SkipBBox");
-    editModeScenegraphNodes.EditRoot->addChild(originPointRoot);
+    editModeScenegraphNodes.OriginSwitch = new SoSwitch;
+    editModeScenegraphNodes.OriginSwitch->setName("OriginSwitch");
+    editModeScenegraphNodes.OriginSwitch->addChild(originPointRoot);
+    editModeScenegraphNodes.EditRoot->addChild(editModeScenegraphNodes.OriginSwitch);
 
     auto* visibleOrigin = new SoSeparator;
     visibleOrigin->setName("OriginPointVisible");
@@ -1831,7 +1851,10 @@ void EditModeCoinManager::createEditModeInventorNodes()
     // pass for occluded transparency
     SoGroup* occludedOverlaySkipBBox = new Gui::SoSkipBoundingGroup;
     occludedOverlaySkipBBox->setName("OccludedOverlayRoot_SkipBBox");
-    editModeScenegraphNodes.EditRoot->addChild(occludedOverlaySkipBBox);
+    editModeScenegraphNodes.AxesOriginOccludedSwitch = new SoSwitch;
+    editModeScenegraphNodes.AxesOriginOccludedSwitch->setName("AxesOriginOccludedSwitch");
+    editModeScenegraphNodes.AxesOriginOccludedSwitch->addChild(occludedOverlaySkipBBox);
+    editModeScenegraphNodes.EditRoot->addChild(editModeScenegraphNodes.AxesOriginOccludedSwitch);
 
     auto* occludedOverlayRoot = new SoSeparator;
     occludedOverlayRoot->setName("OccludedOverlayRoot");

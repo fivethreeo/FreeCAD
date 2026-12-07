@@ -536,6 +536,7 @@ public:
     App::PropertyBool HideDependent;
     App::PropertyBool ShowLinks;
     App::PropertyBool ShowSupport;
+    App::PropertyBool ShowAxes;
     App::PropertyBool RestoreCamera;
     App::PropertyBool ForceOrtho;
     App::PropertyBool SectionView;

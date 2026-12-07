@@ -35,6 +35,7 @@
 #include <Inventor/nodes/SoMarkerSet.h>
 #include <Inventor/nodes/SoMaterial.h>
 #include <Inventor/nodes/SoPickStyle.h>
+#include <Inventor/nodes/SoSwitch.h>
 #include <Inventor/nodes/SoText2.h>
 #include <Inventor/nodes/SoTranslation.h>
 
@@ -404,6 +405,10 @@ struct ConstraintParameters
  */
 struct EditModeScenegraphNodes
 {
+    SoSwitch* AxesSwitch;
+    SoSwitch* OriginSwitch;
+    SoSwitch* AxesOriginOccludedSwitch;
+
     /** @name Point nodes*/
     //@{
     SoSeparator* EditRoot;

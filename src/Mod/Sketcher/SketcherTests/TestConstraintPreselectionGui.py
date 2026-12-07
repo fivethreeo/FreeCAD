@@ -2,15 +2,17 @@
 # SPDX-FileNotice: Part of the FreeCAD project.
 
 import math
+import tempfile
 import time
 import unittest
+from pathlib import Path
 
 import FreeCAD
 import FreeCADGui
 import Part
 import Sketcher
 import SketcherGui
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtTest, QtWidgets
 
 
 class SketcherGuiTestCases(unittest.TestCase):
@@ -174,6 +176,171 @@ class SketcherGuiTestCases(unittest.TestCase):
             self.doc = None
             FreeCAD.closeDocument(document_name)
             self.pump_gui_events()
+
+    def prepare_reference_view(self):
+        self.sketch.ViewObject.ShowGrid = False
+        self.view.setCameraType("Orthographic")
+        self.view.viewTop()
+        camera = self.view.getCameraNode()
+        camera.position.setValue(0, 0, 100)
+        camera.height.setValue(100)
+        self.pump_gui_events()
+
+    def preselection_names_at(self, point):
+        position = tuple(int(value) for value in self.view.getPointOnViewport(point))
+        info = SketcherGui.getActiveSketchPreselection(position)
+        return info.get("SubElementNames", []) if info else []
+
+    def testHiddenAxesAndOriginAreInvisibleAndUnpickable(self):
+        self.prepare_reference_view()
+        probes = (
+            (FreeCAD.Vector(0, 0, 0), "RootPoint"),
+            (FreeCAD.Vector(25, 0, 0), "H_Axis"),
+            (FreeCAD.Vector(0, 25, 0), "V_Axis"),
+        )
+        viewport = self.view.graphicsView().viewport()
+        before = viewport.grab().toImage()
+        for point, reference in probes:
+            self.assertEqual(self.preselection_names_at(point), [reference])
+
+        FreeCADGui.runCommand("Sketcher_ToggleAxes")
+        self.pump_gui_events()
+        self.assertFalse(self.sketch.ViewObject.ShowAxes)
+        after = viewport.grab().toImage()
+        _, height = self.view.getSize()
+        for point, _ in probes:
+            self.assertEqual(self.preselection_names_at(point), [])
+            x, y = (int(value) for value in self.view.getPointOnViewport(point))
+            region = QtCore.QRect(x - 4, height - y - 5, 9, 9)
+            self.assertNotEqual(before.copy(region), after.copy(region))
+
+        FreeCADGui.runCommand("Sketcher_ToggleAxes")
+        self.pump_gui_events()
+        self.assertTrue(self.sketch.ViewObject.ShowAxes)
+        for point, reference in probes:
+            self.assertEqual(self.preselection_names_at(point), [reference])
+
+    def testHiddenReferencesDoNotBlockCoincidentGeometry(self):
+        self.sketch.addGeometry(
+            Part.LineSegment(FreeCAD.Vector(-30, 0, 0), FreeCAD.Vector(30, 0, 0)), False
+        )
+        self.sketch.addGeometry(
+            Part.LineSegment(FreeCAD.Vector(0, -30, 0), FreeCAD.Vector(0, 30, 0)), False
+        )
+        self.sketch.addGeometry(Part.Point(FreeCAD.Vector(0, 0, 0)), False)
+        self.doc.recompute()
+        self.prepare_reference_view()
+        self.sketch.ViewObject.ShowAxes = False
+        self.pump_gui_events()
+
+        viewport = self.view.graphicsView().viewport()
+        probes = (
+            (FreeCAD.Vector(20, 0, 0), "Edge1"),
+            (FreeCAD.Vector(0, 20, 0), "Edge2"),
+            (FreeCAD.Vector(0, 0, 0), "Vertex5"),
+        )
+        _, height = self.view.getSize()
+        scale = viewport.devicePixelRatioF()
+        for point, name in probes:
+            with self.subTest(element=name):
+                self.assertEqual(self.preselection_names_at(point), [name])
+                FreeCADGui.Selection.clearSelection()
+                x, y = self.view.getPointOnViewport(point)
+                position = QtCore.QPoint(round(x / scale), round((height - y - 1) / scale))
+                QtTest.QTest.mouseMove(viewport, position)
+                self.pump_gui_events()
+                QtTest.QTest.mouseClick(viewport, QtCore.Qt.LeftButton, pos=position)
+                self.pump_gui_events()
+                selected = FreeCADGui.Selection.getSelectionEx()
+                self.assertEqual(len(selected), 1)
+                self.assertEqual(list(selected[0].SubElementNames), [name])
+
+    def testHidingReferencesClearsOnlyReferenceSelections(self):
+        self.sketch.addGeometry(
+            Part.LineSegment(FreeCAD.Vector(-30, 10, 0), FreeCAD.Vector(30, 10, 0)), False
+        )
+        self.sketch.addConstraint(Sketcher.Constraint("Distance", 0, 60.0))
+        self.sketch.setLabelDistance(0, 10.0)
+        self.doc.recompute()
+        self.prepare_reference_view()
+        for name in ("Edge1", "Constraint1", "H_Axis", "V_Axis", "RootPoint"):
+            FreeCADGui.Selection.addSelection(self.sketch, name)
+
+        self.sketch.ViewObject.ShowAxes = False
+        self.pump_gui_events()
+        for command in (
+            "Sketcher_SelectOrigin",
+            "Sketcher_SelectHorizontalAxis",
+            "Sketcher_SelectVerticalAxis",
+        ):
+            FreeCADGui.runCommand(command)
+        selected = FreeCADGui.Selection.getSelectionEx()
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(set(selected[0].SubElementNames), {"Edge1", "Constraint1"})
+        self.assertEqual(FreeCADGui.ActiveDocument.getInEdit().Object, self.sketch)
+        FreeCADGui.Selection.clearSelection()
+        probe = self.find_constraint_probe_viewport_point(
+            self.view, FreeCAD.Vector(0, 20, 0), "Constraint1", span=48, step=4
+        )
+        self.assertIsNotNone(probe, "Constraint labels must remain pickable with hidden axes")
+
+    def testHiddenReferenceConstraintsAndVisibilitySurviveReopening(self):
+        self.sketch.addGeometry(
+            Part.LineSegment(FreeCAD.Vector(0, 0, 0), FreeCAD.Vector(30, 0, 0)), False
+        )
+        self.sketch.addConstraint(
+            [
+                Sketcher.Constraint("Coincident", 0, 1, -1, 1),
+                Sketcher.Constraint("PointOnObject", 0, 2, -1),
+                Sketcher.Constraint("Distance", 0, 30.0),
+            ]
+        )
+        self.doc.recompute()
+        self.sketch.ViewObject.ShowAxes = False
+        self.assertEqual(self.sketch.solve(), 0)
+        self.assertTrue(self.sketch.FullyConstrained)
+        self.sketch.setDatum(2, FreeCAD.Units.Quantity("40 mm"))
+        self.doc.recompute()
+        self.assertAlmostEqual(self.sketch.Shape.Length, 40.0)
+        constraints = [
+            (c.Type, c.First, c.FirstPos, c.Second, c.SecondPos, c.Value)
+            for c in self.sketch.Constraints
+        ]
+        FreeCADGui.ActiveDocument.resetEdit()
+
+        with tempfile.TemporaryDirectory() as directory:
+            filename = str(Path(directory) / "HiddenReferences.FCStd")
+            self.doc.saveAs(filename)
+            FreeCAD.closeDocument(self.doc.Name)
+            self.doc = FreeCAD.openDocument(filename)
+            self.sketch = self.doc.getObject("Sketch")
+            self.assertFalse(self.sketch.ViewObject.ShowAxes)
+            self.assertEqual(
+                [
+                    (c.Type, c.First, c.FirstPos, c.Second, c.SecondPos, c.Value)
+                    for c in self.sketch.Constraints
+                ],
+                constraints,
+            )
+            self.assertEqual(self.sketch.solve(), 0)
+            self.assertTrue(self.sketch.FullyConstrained)
+            self.assertAlmostEqual(self.sketch.Shape.Length, 40.0)
+            FreeCADGui.ActiveDocument.setEdit(self.sketch.Name)
+            self.pump_gui_events()
+            self.assertEqual(FreeCADGui.ActiveDocument.getInEdit().Object, self.sketch)
+            self.view = FreeCADGui.ActiveDocument.ActiveView
+            self.prepare_reference_view()
+            point = FreeCAD.Vector(-20, 0, 0)
+            self.assertEqual(self.preselection_names_at(point), [])
+            viewport = self.view.graphicsView().viewport()
+            hidden = viewport.grab().toImage()
+            self.sketch.ViewObject.ShowAxes = True
+            self.pump_gui_events()
+            shown = viewport.grab().toImage()
+            x, y = (int(value) for value in self.view.getPointOnViewport(point))
+            _, height = self.view.getSize()
+            region = QtCore.QRect(x - 4, height - y - 5, 9, 9)
+            self.assertNotEqual(hidden.copy(region), shown.copy(region))
 
     def testPointOnObjectPreselectionMatchesTiltedHitArea(self):
         constraint_id, self.probe_point = self.build_issue_25840_sketch(self.sketch)

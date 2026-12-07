@@ -629,6 +629,12 @@ ViewProviderSketch::ViewProviderSketch()
         "Visibility automation",
         (App::PropertyType)(App::Prop_ReadOnly),
         "If true, all objects this sketch is attached to are shown when opening sketch.");
+    ADD_PROPERTY_TYPE(
+        ShowAxes,
+        (true),
+        "Visibility automation",
+        App::Prop_None,
+        "Shows the sketch axes and origin in edit mode and allows selecting them.");
     ADD_PROPERTY_TYPE(RestoreCamera,
                       (true),
                       "Visibility automation",
@@ -3944,6 +3950,25 @@ void ViewProviderSketch::slotConstraintAdded(Sketcher::Constraint* constraint)
 void ViewProviderSketch::onChanged(const App::Property* prop)
 {
     ViewProvider2DObject::onChanged(prop);
+
+    if (prop == &ShowAxes) {
+        if (editCoinManager) {
+            editCoinManager->setAxesVisibility(ShowAxes.getValue());
+            viewProviderParameters.hasLastPreselectionResult = false;
+            if (!ShowAxes.getValue()) {
+                if (preselection.PreselectCross != Preselection::Axes::None) {
+                    resetPreselectPoint();
+                    Gui::Selection().rmvPreselect();
+                }
+                auto* object = getObject();
+                for (const char* reference : {"RootPoint", "H_Axis", "V_Axis"}) {
+                    Gui::Selection().rmvSelection(
+                        object->getDocument()->getName(), object->getNameInDocument(), reference);
+                }
+            }
+        }
+        return;
+    }
 
     if (prop == &VisualLayerList) {
         if (isInEditMode()) {

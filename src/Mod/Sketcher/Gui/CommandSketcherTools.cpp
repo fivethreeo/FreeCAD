@@ -514,6 +514,50 @@ bool CmdSketcherSelectConstraints::isActive()
 // ================================================================================
 
 // Select Origin
+namespace {
+bool isSketchReferenceSelectionActive(Gui::Document* doc)
+{
+    if (!isCommandActive(doc)) {
+        return false;
+    }
+    auto* view = freecad_cast<ViewProviderSketch*>(doc->getInEdit());
+    return view && view->ShowAxes.getValue();
+}
+}
+
+DEF_STD_CMD_A(CmdSketcherToggleAxes)
+
+CmdSketcherToggleAxes::CmdSketcherToggleAxes()
+    : Command("Sketcher_ToggleAxes")
+{
+    sAppModule = "Sketcher";
+    sGroup = "Sketcher";
+    sMenuText = QT_TR_NOOP("Toggle Axes and Origin");
+    sToolTipText = QT_TR_NOOP("Toggles the visibility and selectability of the sketch axes and origin");
+    sWhatsThis = "Sketcher_ToggleAxes";
+    sStatusTip = sToolTipText;
+    sPixmap = "Sketcher_SelectOrigin";
+    eType = ForEdit;
+}
+
+void CmdSketcherToggleAxes::activated(int iMsg)
+{
+    Q_UNUSED(iMsg);
+    auto* doc = getActiveGuiDocument();
+    if (!isCommandActive(doc)) {
+        return;
+    }
+    auto* view = freecad_cast<ViewProviderSketch*>(doc->getInEdit());
+    if (view) {
+        view->ShowAxes.setValue(!view->ShowAxes.getValue());
+    }
+}
+
+bool CmdSketcherToggleAxes::isActive()
+{
+    return isCommandActive(getActiveGuiDocument());
+}
+
 DEF_STD_CMD_A(CmdSketcherSelectOrigin)
 
 CmdSketcherSelectOrigin::CmdSketcherSelectOrigin()
@@ -533,6 +577,9 @@ CmdSketcherSelectOrigin::CmdSketcherSelectOrigin()
 void CmdSketcherSelectOrigin::activated(int iMsg)
 {
     Q_UNUSED(iMsg);
+    if (!isSketchReferenceSelectionActive(getActiveGuiDocument())) {
+        return;
+    }
     Sketcher::SketchObject * Obj = getSketchObject();
     //    ViewProviderSketch * vp = static_cast<ViewProviderSketch
     //    *>(Gui::Application::Instance->getViewProvider(docobj)); Sketcher::SketchObject* Obj =
@@ -552,7 +599,7 @@ void CmdSketcherSelectOrigin::activated(int iMsg)
 
 bool CmdSketcherSelectOrigin::isActive()
 {
-    return isCommandActive(getActiveGuiDocument());
+    return isSketchReferenceSelectionActive(getActiveGuiDocument());
 }
 
 // ================================================================================
@@ -577,6 +624,9 @@ CmdSketcherSelectVerticalAxis::CmdSketcherSelectVerticalAxis()
 void CmdSketcherSelectVerticalAxis::activated(int iMsg)
 {
     Q_UNUSED(iMsg);
+    if (!isSketchReferenceSelectionActive(getActiveGuiDocument())) {
+        return;
+    }
     Sketcher::SketchObject* Obj = getSketchObject();
 
     std::string doc_name = Obj->getDocument()->getName();
@@ -593,7 +643,7 @@ void CmdSketcherSelectVerticalAxis::activated(int iMsg)
 
 bool CmdSketcherSelectVerticalAxis::isActive()
 {
-    return isCommandActive(getActiveGuiDocument());
+    return isSketchReferenceSelectionActive(getActiveGuiDocument());
 }
 
 // ================================================================================
@@ -618,6 +668,9 @@ CmdSketcherSelectHorizontalAxis::CmdSketcherSelectHorizontalAxis()
 void CmdSketcherSelectHorizontalAxis::activated(int iMsg)
 {
     Q_UNUSED(iMsg);
+    if (!isSketchReferenceSelectionActive(getActiveGuiDocument())) {
+        return;
+    }
     Sketcher::SketchObject* Obj = getSketchObject();
 
     std::string doc_name = Obj->getDocument()->getName();
@@ -634,7 +687,7 @@ void CmdSketcherSelectHorizontalAxis::activated(int iMsg)
 
 bool CmdSketcherSelectHorizontalAxis::isActive()
 {
-    return isCommandActive(getActiveGuiDocument());
+    return isSketchReferenceSelectionActive(getActiveGuiDocument());
 }
 
 // ================================================================================
@@ -2611,6 +2664,7 @@ void CreateSketcherCommandsConstraintAccel()
 
     rcCmdMgr.addCommand(new CmdSketcherSelectConstraints());
     rcCmdMgr.addCommand(new CmdSketcherSelectOrigin());
+    rcCmdMgr.addCommand(new CmdSketcherToggleAxes());
     rcCmdMgr.addCommand(new CmdSketcherSelectVerticalAxis());
     rcCmdMgr.addCommand(new CmdSketcherSelectHorizontalAxis());
     rcCmdMgr.addCommand(new CmdSketcherSelectRedundantConstraints());
